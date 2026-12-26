@@ -1,0 +1,13 @@
+instance/
+__pycache__/
+.venv/
+*.log
+node_modules/
+
+.env
+.env.*
+*.db*
+*.sqlite*
+uploads/
+*.pem
+*.key
