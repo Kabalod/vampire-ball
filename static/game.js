@@ -131,6 +131,7 @@ function hall(){
   openDialog('<h2>Гости бала</h2>'+guests.map(g=>'<button class="roster" data-id="'+g.id+'">'+escapeText(g.name)+'</button>').join(''))
   modal.querySelectorAll('.roster').forEach(b=>b.onclick=()=>show(+b.dataset.id))
  }
+ startLight($('.map'))
  const s=$('.scroll')
  s.addEventListener('pointerdown',()=>follow=false)
  s.addEventListener('wheel',()=>follow=false)
