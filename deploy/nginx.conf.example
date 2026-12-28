@@ -1,0 +1,15 @@
+# Отдельный файл для отдельного домена. Замените ball.example.ru и порт.
+server {
+    listen 80;
+    listen [::]:80;
+    server_name ball.example.ru;
+    client_max_body_size 42m;
+
+    location / {
+        proxy_pass http://127.0.0.1:5178;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_read_timeout 120s;
+    }
+}

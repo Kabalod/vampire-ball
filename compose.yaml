@@ -1,0 +1,28 @@
+# Отдельный проект: своё имя, своя сеть, свой том. Наружу порт не открыт,
+# до игры доходит только обратный прокси этого же сервера.
+name: vampire-ball
+services:
+  game:
+    build: .
+    image: vampire-ball:test
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${BALL_PORT:-5178}:8000"
+    environment:
+      BALL_HOSTS: "${BALL_HOSTS:?Укажите домен в .env}"
+      BALL_MAX_GUESTS: "${BALL_MAX_GUESTS:-60}"
+    volumes:
+      - data:/data
+    read_only: true
+    tmpfs:
+      - /tmp:size=256m
+    mem_limit: 768m
+    cpus: 1.0
+    pids_limit: 100
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    logging:
+      driver: json-file
+      options: {max-size: "5m", max-file: "3"}
+volumes:
+  data:

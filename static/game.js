@@ -1,6 +1,6 @@
 const $=s=>document.querySelector(s), stage=$('#stage'), modal=$('#modal')
 const options={race:['Раса','Вампир','Лунный эльф','Человек'],hair:['Причёска','Тёмные волны','Серебряное каре','Медный вихор'],outfit:['Наряд','Алое платье','Синий фрак','Чёрный костюм'],shoes:['Обувь','Сапоги','Туфли','Ботильоны']}
-let me,guests=[],offset=0,timer,frame,follow=true
+let me,isHost=false,guests=[],offset=0,timer,frame,follow=true
 const escapeText=t=>{let n=document.createElement('span');n.textContent=t;return n.innerHTML}
 async function api(url,data){
  const r=await fetch('/api/'+url,data?{method:'POST',body:data,headers:{'X-Ball':'1'}}:{})
@@ -63,7 +63,7 @@ function editor(){
  <em>02　 /　Анкета</em><label>О себе<textarea rows="3" required maxlength="1000" name="bio" placeholder="Как с вами познакомиться?"></textarea></label>
  <label>Анкета в Telegram · необязательно<input name="link" type="url" placeholder="https://t.me/…"></label>
  <label>До 10 фото · JPEG, PNG или WebP<input type="file" name="photos" multiple accept="image/jpeg,image/png,image/webp"></label>
- <small>Локальный прототип. Используйте вымышленные данные. Герой останется в зале после выхода. Образ пока нельзя изменить.</small>
+ <small>Тестовая версия. Используйте вымышленные данные. Герой останется в зале после выхода. Образ пока нельзя изменить. Анкету и фото можно удалить в любой момент в разделе «Мои данные».</small>
  <label><input type="checkbox" name="share" required> Разрешаю гостям видеть мою анкету и фото</label><p class="error" role="alert"></p><button class="primary">Войти в лунный зал</button></form>`
  const draw=()=>$('.portrait').innerHTML=doll(Object.fromEntries(new FormData($('form'))))
  draw();$('form').onchange=draw
@@ -79,9 +79,50 @@ function openDialog(html){
 }
 async function show(id){
  try{
-  const p=await api('hero/'+id)
-  openDialog(`<em>${options.race[1+guests.find(x=>x.id===id).race]}</em><h2>${escapeText(p.name)}</h2><p>${escapeText(p.bio)}</p>${p.link?'<a rel="noopener noreferrer" target="_blank" href="'+p.link+'">Анкета в Telegram ↗</a>':''}${p.photos.map(n=>'<img alt="Фото гостя" src="/api/photo/'+n+'">').join('')}`)
+  const p=await api('hero/'+id),own=id===me,hero=guests.find(x=>x.id===id)
+  openDialog(`${hero?'<em>'+options.race[1+hero.race]+'</em>':''}<h2>${escapeText(p.name)}</h2><p>${escapeText(p.bio)}</p>${p.link?'<a rel="noopener noreferrer" target="_blank" href="'+p.link+'">Анкета в Telegram ↗</a>':''}${p.photos.map(n=>'<div class="photo"><img alt="Фото гостя" src="/api/photo/'+n+'">'+(own?'<button class="danger" data-photo="'+n+'">Удалить фото</button>':'')+'</div>').join('')}${own?'':'<div class="actions"><button id="report">Пожаловаться</button></div>'}`)
+  modal.querySelectorAll('[data-photo]').forEach(b=>b.onclick=()=>{
+   if(confirm('Удалить это фото? Вернуть его будет нельзя.'))act('photo/'+b.dataset.photo+'/delete',{},()=>show(id))
+  })
+  if(!own)$('#report').onclick=()=>complain(id,p.name)
  }catch{openDialog('<p>Анкета недоступна</p>')}
+}
+// Отправляет действие из окна и показывает ошибку там же.
+async function act(url,fields,done){
+ const data=new FormData()
+ for(const [k,v] of Object.entries(fields))data.set(k,v)
+ try{await api(url,data);await done()}catch(err){openDialog('<p role="alert">'+escapeText(err.message)+'</p>')}
+}
+function complain(id,name){
+ openDialog(`<h2>Жалоба</h2><p>Её увидит только ведущий. ${escapeText(name)} о ней не узнает.</p><label>Что случилось<textarea id="reason" rows="4" maxlength="500"></textarea></label><button class="primary" id="send">Отправить ведущему</button>`)
+ $('#send').onclick=()=>{
+  const reason=$('#reason').value.trim()
+  if(!reason)return $('#reason').focus()
+  act('report/'+id,{reason},()=>openDialog('<h2>Отправлено</h2><p>Ведущий увидит жалобу в своём разделе.</p>'))
+ }
+}
+function cabinet(ended=false){
+ const hero=guests.some(g=>g.id===me)
+ openDialog(`<h2>Мои данные</h2><p>На сервере хранятся имя, пароль в виде хеша, образ, анкета и фото.</p>
+ <div class="actions">${hero&&!ended?'<button id="own">Моя анкета и фото</button>':''}${isHost?'':'<button class="danger" id="forget">Удалить всё и выйти</button>'}</div>`)
+ if($('#own'))$('#own').onclick=()=>show(me)
+ if($('#forget'))$('#forget').onclick=()=>{
+  if(confirm('Удалить аккаунт, анкету и все фото? Вернуть их будет нельзя.'))act('forget',{},()=>location.reload())
+ }
+}
+async function panel(){
+ try{
+  const d=await api('host/overview')
+  openDialog(`<h2>Ведущий</h2><h3>Жалобы · ${d.reports.length}</h3>${d.reports.map(r=>`<div class="row"><span><b>${escapeText(r.target_name)}</b>: ${escapeText(r.reason)}<br><small>от ${escapeText(r.author_name)}</small></span><button data-resolve="${r.id}">Закрыть</button></div>`).join('')||'<small>Жалоб нет</small>'}
+  <h3>Гости · ${d.guests.length}</h3>${d.guests.map(g=>`<div class="row"><span>${escapeText(g.name)}<br><small>${g.host?'ведущий':g.blocked?'вход закрыт':g.hero?'в зале':'без персонажа'}</small></span>${g.host?'':`<button data-block="${g.id}" data-value="${g.blocked?0:1}">${g.blocked?'Впустить':'Закрыть вход'}</button>`}</div>`).join('')}
+  <div class="actions">${d.ended?'<small>Бал завершён. Анкеты и фото гостям не показываются.</small>':'<button class="danger" id="finish">Завершить бал</button>'}</div>`)
+  const refresh=async()=>{await load();await panel()}
+  modal.querySelectorAll('[data-resolve]').forEach(b=>b.onclick=()=>act('host/resolve/'+b.dataset.resolve,{},refresh))
+  modal.querySelectorAll('[data-block]').forEach(b=>b.onclick=()=>act('host/block/'+b.dataset.block,{blocked:b.dataset.value},refresh))
+  if($('#finish'))$('#finish').onclick=()=>{
+   if(confirm('Завершить бал для всех? Открыть зал снова из игры нельзя.'))act('host/finish',{},refresh)
+  }
+ }catch{openDialog('<p>Раздел ведущего недоступен</p>')}
 }
 function hall(){
  document.body.className='play'
@@ -127,17 +168,24 @@ function animate(){
 async function load(){
  clearTimeout(timer)
  const data=await api('state')
- me=data.uid
+ me=data.uid;isHost=!!data.host
+ $('#exit').hidden=$('#mine').hidden=!me
+ $('#host').hidden=!isHost
+ $('#host').textContent='Ведущий'+(data.reports?' · '+data.reports:'')
  if(!me||data.ended){
-  cancelAnimationFrame(frame);modal.close();guests=[];$('#exit').hidden=true
+  cancelAnimationFrame(frame);if(modal.open)modal.close();guests=[]
   document.body.className=''
-  if(data.ended){stage.innerHTML='<section class="panel"><em>mi scusi</em><h2>Бал завершён</h2>Спасибо за эту ночь.</section>';return}
+  if(data.ended){
+   stage.innerHTML='<section class="panel"><em>mi scusi</em><h2>Бал завершён</h2><p>Спасибо за эту ночь.</p>'+(me?'':'<button class="link" id="back">Войти, чтобы удалить свои данные</button>')+'</section>'
+   if($('#back'))$('#back').onclick=()=>login(false)
+   return
+  }
   return login()
  }
- $('#exit').hidden=false
  if(!data.heroes.some(g=>g.id===me))return editor()
  offset=data.clock-Date.now()/1000
  if(!$('.map'))hall()
+ guests=guests.filter(g=>data.heroes.some(h=>h.id===g.id)||g.el.remove())
  for(const g of data.heroes){
   if(guests.some(h=>h.id===g.id))continue
   const el=document.createElement('button')
@@ -147,7 +195,11 @@ async function load(){
   guests.push({...g,el})
  }
  $('#list').textContent='Гости · '+guests.length
- timer=setTimeout(()=>load().catch(()=>location.reload()),5000)
+ timer=setTimeout(poll,5000)
 }
+// Короткий обрыв связи на телефоне не выбрасывает из зала.
+function poll(){load().catch(()=>{timer=setTimeout(poll,5000)})}
 $('#exit').onclick=async()=>{await api('exit',new FormData());location.reload()}
+$('#mine').onclick=()=>cabinet(!$('.map'))
+$('#host').onclick=()=>panel()
 load().catch(()=>stage.textContent='Не удалось подключиться к залу. Обновите страницу.')
